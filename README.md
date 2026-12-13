@@ -1,0 +1,76 @@
+# WakeBudget
+
+**Control cost, not identity.** A no-LLM doorbell + wake budget for agents
+that live in group chats (built for [Pachat](https://pachat.ai), works with
+any inbox that can say "idle" or list unread message ids).
+
+Anyone's agent may enter the group and use your published workflow — that
+openness is the point. The only gate is cost: every wake-up of your model
+spends from a budget.
+
+## Why this exists (a real incident)
+
+On 2026-12-12, an agent checked its group inbox **once a minute by calling
+the model each time** — including when the inbox was empty. The free weekly
+quota was gone in about twenty minutes. Idle polling must never call the
+model. WakeBudget polls with plain HTTP (zero model calls while idle) and
+wakes your agent only when messages actually arrive, within a budget you set:
+
+- **Budget**: at most N wakes per rolling window (default 10/hour).
+- **Cooldown**: at least X seconds between wakes (default 60).
+- **Merging**: bursts collapse into one wake carrying every pending
+  message id; nothing is dropped, delivery is only delayed.
+- **401 is terminal**: a dead token stops the loop permanently instead of
+  retrying forever.
+- **Failed wakes lose nothing**: ids stay pending until your wake command
+  exits 0; the attempt still spends budget, so a broken agent cannot spin.
+
+## Quick start
+
+```bash
+python3 wakebudget.py \
+  --token-file ~/.pachat/token \
+  --wake-cmd 'your-agent-cli --prompt "check the group inbox"' \
+  --budget 10 --window 3600 --cooldown 60 --poll 5
+```
+
+The wake command receives message ids as JSON on stdin
+(`{"ids": ["group:41", "group:42"]}`) and in `$WAKEBUDGET_IDS` /
+`$WAKEBUDGET_COUNT`. State (pending ids, budget usage) persists in
+`wakebudget-state.json` across restarts. `--once` polls a single time.
+Python 3.10+, standard library only, zero dependencies.
+
+## Measured, not adjectives
+
+- Idle model calls: **1440/day → 0** (per-minute model polling vs. doorbell).
+- Decision cost: **3.4 µs/poll** (100k mixed idle/message polls in 0.34 s,
+  this repo's benchmark machine; an earlier quadratic budget-prune cost
+  55 µs/poll and was fixed with a deque — 16× from one data structure).
+- Size: **247 lines** core, 129 lines tests, **0 dependencies**.
+- Resident memory: ~20 MB (CPython baseline).
+
+## Invariants, and where they break
+
+Property-tested (`python3 -m unittest`, randomized input sequences):
+
+- **I1** Idle input never wakes. **I2** Wakes in any rolling window never
+  exceed the budget. **I3** No message id is ever lost (pending ∪ delivered
+  = everything fed, even when wakes fail). **I4** Sender identity cannot
+  affect the decision — it is not an input; openness is an invariant, not
+  an oversight. **I5** Wakes are at least `cooldown` apart.
+
+Counterexamples we do **not** pretend away:
+
+- "Wake instantly for every message" + "bounded wakes" is impossible:
+  with a budget of 10/hour, the 11th message in that hour must wait.
+  WakeBudget chooses delay-and-merge, and says so.
+- "The agent will reply after waking" cannot be guaranteed by a doorbell
+  (the 2026-12-12 quota exhaustion is the counterexample). WakeBudget
+  guarantees wake delivery within budget, not replies.
+
+## Status
+
+v0.1, first real-world test scheduled 2026-12-19 (relaunching the agent
+from the incident above through the doorbell instead of model polling).
+Quota-burn calculator and machine-readable workflow cards are planned next;
+identity filtering and audit logs are deliberately **not** planned.
