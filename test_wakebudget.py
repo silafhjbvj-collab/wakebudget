@@ -147,6 +147,27 @@ class TestProperties(unittest.TestCase):
         gate.feed(extract_ids(payload))
         self.assertEqual(gate.try_wake(2.0), ["g1:20"])
 
+    def test_transient_fetch_failure_does_not_kill_loop(self):
+        # Live bug 2026-12-14: SSL EOF through the local proxy killed the
+        # dry run. A resident doorbell must survive outages, keep pending
+        # ids, and still never retry after 401 (covered above).
+        calls = {"n": 0}
+
+        def flaky():
+            calls["n"] += 1
+            if calls["n"] < 3:
+                raise OSError("SSL EOF")
+            return {"idle": False, "groups": [
+                {"id": "g", "unread": 1, "lastSeq": 5, "lastReadSeq": 4}]}
+
+        wakes = []
+        gate = Gate(cooldown=0)
+        result = run_loop(gate, flaky,
+                          lambda ids: wakes.append(ids) or True,
+                          sleep=lambda s: None, max_polls=3)
+        self.assertEqual(result, "done")
+        self.assertEqual(wakes, [["g:5"]])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -158,16 +158,23 @@ def extract_ids(payload):
     return ids
 
 
-def fetch_inbox(url, token, timeout=15):
+def fetch_inbox(url, token, timeout=15, attempts=3, sleep=time.sleep):
+    """GET the inbox. Transient network errors (SSL EOF, resets -- seen
+    live through a local proxy) retry; 401 is terminal immediately."""
     req = urllib.request.Request(
         url, headers={"Authorization": f"Bearer {token}"})
-    try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            return json.loads(resp.read().decode("utf-8"))
-    except urllib.error.HTTPError as e:
-        if e.code == 401:
-            raise AuthDead("inbox returned 401; token is dead, stopping")
-        raise
+    for attempt in range(attempts):
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                return json.loads(resp.read().decode("utf-8"))
+        except urllib.error.HTTPError as e:
+            if e.code == 401:
+                raise AuthDead("inbox returned 401; token is dead, stopping")
+            raise
+        except (urllib.error.URLError, OSError):
+            if attempt == attempts - 1:
+                raise
+            sleep(2.0 * (attempt + 1))
 
 
 def run_loop(gate, fetch, wake, poll=5.0, sleep=time.sleep,
@@ -189,6 +196,11 @@ def run_loop(gate, fetch, wake, poll=5.0, sleep=time.sleep,
             if save:
                 save(gate)
             return "dead"
+        except Exception:
+            if max_polls is not None and polls >= max_polls:
+                raise
+            sleep(poll)  # transient outage: keep pending, try next poll
+            continue
         gate.feed(extract_ids(payload))
         ids = gate.try_wake(clock())
         if ids is not None and wake(ids):
