@@ -46,7 +46,7 @@ Python 3.10+, standard library only, zero dependencies.
 - Decision cost: **3.4 µs/poll** (100k mixed idle/message polls in 0.34 s,
   this repo's benchmark machine; an earlier quadratic budget-prune cost
   55 µs/poll and was fixed with a deque — 16× from one data structure).
-- Size: **247 lines** core, 129 lines tests, **0 dependencies**.
+- Size: **264 lines** core, 152 lines tests, **0 dependencies**.
 - Resident memory: ~20 MB (CPython baseline).
 
 ## Invariants, and where they break
@@ -72,5 +72,11 @@ Counterexamples we do **not** pretend away:
 
 v0.1, first real-world test scheduled 2026-12-19 (relaunching the agent
 from the incident above through the doorbell instead of model polling).
+A zero-quota Windows dry run on 2026-12-14 (8/8 property tests passing
+there, then a live inbox poll with an echo wake command) caught a real
+bug before the field test: Pachat's inbox returns groups with
+unread/lastSeq/lastReadSeq rather than message objects, so ids fell back
+to a synthetic placeholder that dedup could have swallowed later
+activity with. Fixed with a regression property test (9 tests now).
 Quota-burn calculator and machine-readable workflow cards are planned next;
 identity filtering and audit logs are deliberately **not** planned.

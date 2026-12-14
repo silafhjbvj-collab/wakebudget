@@ -122,13 +122,30 @@ def extract_ids(payload):
     a wake still happens rather than silently swallowing activity."""
     if not isinstance(payload, dict) or payload.get("idle"):
         return []
+    groups = payload.get("groups")
+    if isinstance(groups, list) and groups:
+        # Pachat inbox shape (verified live 2026-12-14): groups carry
+        # unread counts plus lastSeq/lastReadSeq, not message objects.
+        ids = []
+        for g in groups:
+            if not isinstance(g, dict):
+                continue
+            unread = g.get("unread") or 0
+            last, read = g.get("lastSeq"), g.get("lastReadSeq") or 0
+            if unread > 0 and isinstance(last, int) and last > read:
+                start = max(read + 1, last - unread + 1)
+                ids += [f"{g.get('id')}:{seq}" for seq in range(start, last + 1)]
+            elif unread > 0:
+                ids.append(f"{g.get('id')}:unread{unread}@{g.get('lastMessageAt')}")
+        if ids:
+            return ids
     items = None
     for key in ("messages", "items", "events", "inbox", "unread"):
         if isinstance(payload.get(key), list):
             items = payload[key]
             break
     if items is None:
-        return ["activity"]
+        return [f"activity:{payload.get('cursor')}"]
     ids = []
     for it in items:
         if isinstance(it, dict):

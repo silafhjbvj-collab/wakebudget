@@ -124,6 +124,29 @@ class TestProperties(unittest.TestCase):
         self.assertEqual(clone.try_wake(120.0), None)  # cooldown survives
         self.assertEqual(clone.try_wake(200.0), ["a", "b"])
 
+    def test_pachat_inbox_groups_shape(self):
+        # Real shape captured in the 2026-12-14 Windows dry run: the inbox
+        # returns groups with unread/lastSeq/lastReadSeq, not messages.
+        # Bug was: fell back to a synthetic "activity" id, which dedup
+        # would then swallow later real activity.
+        payload = {"idle": False, "groups": [
+            {"id": "g1", "unread": 3, "lastSeq": 19, "lastReadSeq": 16},
+            {"id": "g2", "unread": 0, "lastSeq": 5, "lastReadSeq": 5},
+            {"id": "g3", "unread": 2, "lastSeq": 98, "lastReadSeq": 90}]}
+        self.assertEqual(extract_ids(payload),
+                         ["g1:17", "g1:18", "g1:19", "g3:97", "g3:98"])
+        # repeated polls of the same inbox state dedup to one wake;
+        # a later seq is a new id and wakes again
+        gate = Gate(budget=10, window=3600, cooldown=0)
+        gate.feed(extract_ids(payload))
+        self.assertEqual(len(gate.try_wake(0.0)), 5)
+        gate.ack(gate.pending)
+        gate.feed(extract_ids(payload))
+        self.assertEqual(gate.try_wake(1.0), None)
+        payload["groups"][0].update(unread=4, lastSeq=20)
+        gate.feed(extract_ids(payload))
+        self.assertEqual(gate.try_wake(2.0), ["g1:20"])
+
 
 if __name__ == "__main__":
     unittest.main()
