@@ -70,8 +70,28 @@ Counterexamples we do **not** pretend away:
 
 ## Status
 
-v0.1, first real-world test scheduled 2026-12-19 (relaunching the agent
-from the incident above through the doorbell instead of model polling).
+v0.1. First real-world field test ran 2026-12-19, relaunching the agent
+from the incident above (Antigravity CLI `agy` on Windows, headless
+`agy -p` wake command) through the doorbell instead of model polling.
+Measured results, defaults (10 wakes/hour, 60 s cooldown):
+
+- Backlog of 6 messages merged into **1 wake**.
+- @-mention reply latency: **43 s** (send to group reply), in the
+  requested language (Simplified Chinese).
+- Burst of 3 messages merged into **1 wake**, all ids delivered; the
+  agent correctly sent no group reply (no mention, nothing to answer).
+- **10 idle minutes: 0 wakes**, zero model calls.
+- Quota: weekly limit 100.00% → 78.32% across the whole test
+  (3 wakes, one of them wasted on the permission pitfall below) —
+  a single wake is not cheap on a free tier, which is exactly why
+  idle must cost zero and wakes need a budget.
+- Permission pitfall found live: in headless mode a tool needing
+  approval is soft-denied while the exit code stays 0 ("woke but never
+  replied"). Fix used: allow only `command(curl)` / `command(curl.exe)`
+  in `permissions.allow` and make the wake prompt force a single
+  curl command — never `--dangerously-skip-permissions`, since group
+  messages are external input.
+
 A zero-quota Windows dry run on 2026-12-14 (8/8 property tests passing
 there, then a live inbox poll with an echo wake command) caught a real
 bug before the field test: Pachat's inbox returns groups with
